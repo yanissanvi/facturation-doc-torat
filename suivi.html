@@ -472,6 +472,29 @@
       font-weight: 600;
     }
 
+    .btn-proposer-echeancier {
+      width: 100%;
+      margin-top: 12px;
+      background: #2b6cb0;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .btn-proposer-echeancier:hover {
+      background: #1a365d;
+    }
+
+    .btn-proposer-echeancier:disabled {
+      background: #a0aec0;
+      cursor: not-allowed;
+    }
+
     .past-invoices-section {
       width: 100%;
       margin-top: 20px;
@@ -591,6 +614,18 @@
       line-height: 1.5;
       text-align: center;
     }
+
+    .simu-msg-succes {
+      margin-top: 12px;
+      background: #f0fff4;
+      border: 1px solid #c6f6d5;
+      color: #22543d;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      text-align: center;
+      line-height: 1.4;
+    }
   </style>
 
   <script type="module">
@@ -615,6 +650,7 @@
     });
 
     const db = getFirestore(app);
+    let nomEleveCourant = "";
 
     function formatDuree(val) {
       if (val === undefined || val === null || isNaN(val) || Math.abs(val) < 1e-4) {
@@ -698,7 +734,6 @@
     }
 
     function afficherFacturesDetaillées(impayees, acquittees) {
-      // 1. Factures impayées
       const contImpayees = document.getElementById("section-factures-impayees");
       const listImpayees = document.getElementById("list-factures-impayees");
 
@@ -721,7 +756,6 @@
         contImpayees.style.display = "none";
       }
 
-      // 2. Factures acquittées
       const contAcquittees = document.getElementById("section-historique-factures");
       const listAcquittees = document.getElementById("past-invoices-list");
 
@@ -770,9 +804,9 @@
           loader.style.display = "none";
           container.style.display = "flex";
 
-          document.getElementById("student-name").innerText = d.nom || studentId;
+          nomEleveCourant = d.nom || studentId;
+          document.getElementById("student-name").innerText = nomEleveCourant;
 
-          // Mise à jour des heures et détection de solde négatif
           const totalVal = parseFloat(d.total) || 0;
           const totalHoursEl = document.getElementById("total-hours");
           totalHoursEl.innerText = formatDuree(totalVal);
@@ -809,7 +843,6 @@
           majJaugeFinance(payeFacture, totalFacture, duFacture, noFacture);
           afficherFacturesDetaillées(d.factures_impayees || [], d.factures_passees || []);
 
-          // Pré-remplissage du simulateur avec le total ou solde de la facture
           const simuInput = document.getElementById("simuMontantTotal");
           if (simuInput && (!simuInput.dataset.modified || simuInput.dataset.modified === "false")) {
             const montantDefaut = duFacture > 0 ? duFacture : (totalFacture > 0 ? totalFacture : 760.00);
@@ -817,7 +850,7 @@
             window.simuCalculer();
           }
 
-          document.getElementById("btn-commander").onclick = () => commanderHeures(d.nom || studentId);
+          document.getElementById("btn-commander").onclick = () => commanderHeures(nomEleveCourant);
         } else {
           loader.innerText = "Élève non trouvé dans la base. Veuillez contacter votre tuteur.";
         }
@@ -859,6 +892,51 @@
       }
     }
 
+    // Fonction d'envoi de la proposition d'échéancier vers Firestore
+    window.envoyerPropositionEcheancier = async function() {
+      const btn = document.getElementById("btn-envoyer-simu");
+      const zoneMsg = document.getElementById("simu-confirmation-zone");
+      
+      const total = parseFloat(document.getElementById("simuMontantTotal").value) || 0;
+      const nbVersements = parseInt(document.getElementById("simuNbVersements").value, 10);
+      const freqSelect = document.getElementById("simuFrequence");
+      const freqTexte = freqSelect.options[freqSelect.selectedIndex].text;
+      const dateDebut = document.getElementById("simuDateDebut").value;
+
+      if (!window.dernierEcheancierCalcule || window.dernierEcheancierCalcule.length === 0) {
+        alert("Veuillez d'abord configurer une simulation valide.");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerText = "Transmission en cours...";
+
+      try {
+        await addDoc(collection(db, "propositions_echeancier"), {
+          eleve: nomEleveCourant || studentId,
+          total: total,
+          nbVersements: nbVersements,
+          frequence: freqTexte,
+          datePremierVersement: dateDebut,
+          echeances: window.dernierEcheancierCalcule,
+          dateDemande: serverTimestamp(),
+          statut: "en_attente"
+        });
+
+        btn.style.display = "none";
+        zoneMsg.style.display = "block";
+        zoneMsg.innerHTML = `
+          ✅ <strong>Proposition transmise à Yanis !</strong><br>
+          Entente de <strong>${nbVersements} versements</strong> (${freqTexte}) bien envoyée.
+        `;
+      } catch (e) {
+        console.error("Erreur transmission proposition :", e);
+        btn.disabled = false;
+        btn.innerText = "📨 Proposer cette entente de paiement";
+        alert("Erreur lors de la transmission de la proposition. Veuillez contacter directement Yanis.");
+      }
+    };
+
     window.afficherTab = (tab) => {
       const btnHeures = document.getElementById("tab-btn-heures");
       const btnReglement = document.getElementById("tab-btn-reglement");
@@ -883,6 +961,8 @@
 
   <!-- SCRIPT DU SIMULATEUR D'ÉCHÉANCIER -->
   <script>
+    window.dernierEcheancierCalcule = [];
+
     document.addEventListener("DOMContentLoaded", function() {
       const champDate = document.getElementById("simuDateDebut");
       if (champDate) {
@@ -911,6 +991,7 @@
 
       const listeConteneur = document.getElementById("simuListeEcheances");
       listeConteneur.innerHTML = "";
+      window.dernierEcheancierCalcule = [];
 
       const trancheBase = Math.floor((total / nbVersements) * 100) / 100;
       const trancheDerniere = Math.round((total - (trancheBase * (nbVersements - 1))) * 100) / 100;
@@ -921,6 +1002,14 @@
         const montant = (i === nbVersements) ? trancheDerniere : trancheBase;
         const optionsDate = { weekday: 'short', day: 'numeric', month: 'short' };
         const dateLisible = dateCourante.toLocaleDateString('fr-FR', optionsDate);
+        const dateISO = dateCourante.toISOString().split("T")[0];
+
+        window.dernierEcheancierCalcule.push({
+          numero: i,
+          dateISO: dateISO,
+          dateTexte: dateLisible,
+          montant: montant
+        });
 
         const ligne = document.createElement("div");
         ligne.className = "simu-ligne";
@@ -939,6 +1028,16 @@
       }
 
       document.getElementById("simuTotalAffiche").innerText = total.toFixed(2) + " $";
+
+      // Réactivation du bouton en cas de réajustement des paramètres
+      const btnEnvoyer = document.getElementById("btn-envoyer-simu");
+      const zoneMsg = document.getElementById("simu-confirmation-zone");
+      if (btnEnvoyer && zoneMsg) {
+        btnEnvoyer.style.display = "block";
+        btnEnvoyer.disabled = false;
+        btnEnvoyer.innerText = "📨 Proposer cette entente de paiement";
+        zoneMsg.style.display = "none";
+      }
     }
 
     window.simuToggleAffichage = simuToggleAffichage;
@@ -1032,7 +1131,7 @@
           <span>Total facture : <strong id="facture-total">0.00 $</strong></span>
         </div>
 
-        <!-- SIMULATEUR D'ÉCHÉANCIER (APPROCHE 1 : VISUEL AUTONOME) -->
+        <!-- SIMULATEUR D'ÉCHÉANCIER -->
         <div class="simu-echeancier-card">
           <div class="simu-header" onclick="simuToggleAffichage()">
             <div class="simu-title">
@@ -1089,6 +1188,12 @@
               <span class="simu-note">💡 Simulation pour accord préalable.</span>
               <span class="simu-total-badge">Total : <strong id="simuTotalAffiche">0.00 $</strong></span>
             </div>
+
+            <!-- BOUTON D'ENVOI DE LA PROPOSITION -->
+            <button id="btn-envoyer-simu" class="btn-proposer-echeancier" onclick="envoyerPropositionEcheancier()">
+              📨 Proposer cette entente de paiement
+            </button>
+            <div id="simu-confirmation-zone" class="simu-msg-succes" style="display: none;"></div>
           </div>
         </div>
 
