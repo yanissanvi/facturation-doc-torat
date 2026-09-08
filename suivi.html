@@ -1000,7 +1000,7 @@
 
       for (let i = 1; i <= nbVersements; i++) {
         const montant = (i === nbVersements) ? trancheDerniere : trancheBase;
-        const optionsDate = { weekday: 'short', day: 'numeric', month: 'short' };
+        const optionsDate = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
         const dateLisible = dateCourante.toLocaleDateString('fr-FR', optionsDate);
         const dateISO = dateCourante.toISOString().split("T")[0];
 
